@@ -80,14 +80,13 @@ local function find_position_part(obj)
 	return nil
 end
 
-local function new_entry(obj, part, label, parent, validate_mode)
+local function new_entry(obj, part, label, parent)
 	return {
 		obj             = obj,
 		part            = part,
 		label           = label,
 		pos             = part.Position,
 		expected_parent = parent,
-		validate_mode   = validate_mode or "exact",
 		text_w          = 0,
 		text_h          = 0,
 	}
@@ -268,20 +267,7 @@ local function rebuild_tools()
 		if obj.ClassName == "Tool" then
 			local part = find_position_part(obj)
 			if part then
-				list[#list + 1] = new_entry(obj, part, obj.Name, ws, "workspace")
-			end
-		end
-	end
-	for _, p in ipairs(entity.GetPlayers()) do
-		local char = p.Character
-		if utility.IsValid(char) then
-			for _, child in ipairs(char:GetChildren()) do
-				if child.ClassName == "Tool" then
-					local part = find_position_part(child)
-					if part then
-						list[#list + 1] = new_entry(child, part, child.Name, char, "workspace")
-					end
-				end
+				list[#list + 1] = new_entry(obj, part, obj.Name, ws)
 			end
 		end
 	end
@@ -373,10 +359,6 @@ end
 
 local function entry_valid(item)
 	if not utility.IsValid(item.obj) then return false end
-	if item.validate_mode == "workspace" then
-		local ok, valid = pcall(function() return item.obj:IsDescendantOf(ws) end)
-		return ok and valid
-	end
 	return item.obj.Parent == item.expected_parent
 end
 
