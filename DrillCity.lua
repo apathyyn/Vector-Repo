@@ -208,6 +208,22 @@ local function classify_garage_pot(inside)
 	return nil, 0
 end
 
+local function is_stove_name(name)
+	if name == "Stove" then return true end
+	return name:match("^Stove[ _%-]?%d+$") ~= nil
+end
+
+local function collect_stoves(root)
+	local stoves = {}
+	if not utility.IsValid(root) then return stoves end
+	for _, d in ipairs(root:GetDescendants()) do
+		if is_stove_name(d.Name) then
+			stoves[#stoves + 1] = d
+		end
+	end
+	return stoves
+end
+
 local function collect_pots(stove)
 	local pots = {}
 	local seen = {}
@@ -297,15 +313,21 @@ end
 
 local function rebuild_garage_pots()
 	local list = {}
+	local seen = {}
 	local building = get_selected_building()
-	local stove = get_path(ws, { "Map", "Map", "Buildings", building, "PlacePart", "Stove" })
-	if utility.IsValid(stove) then
-		for _, p in ipairs(collect_pots(stove)) do
-			local pot_type, duration = classify_garage_pot(p.inside)
-			if pot_type then
-				local label = pot_type == "large" and "Large Pot" or "Pot"
-				local entry = new_pot_entry(p.pot, p.inside, label, p.pot.Parent, duration)
-				if entry then list[#list + 1] = entry end
+	local building_obj = get_path(ws, { "Map", "Map", "Buildings", building })
+	if utility.IsValid(building_obj) then
+		for _, stove in ipairs(collect_stoves(building_obj)) do
+			for _, p in ipairs(collect_pots(stove)) do
+				if not seen[p.pot] then
+					seen[p.pot] = true
+					local pot_type, duration = classify_garage_pot(p.inside)
+					if pot_type then
+						local label = pot_type == "large" and "Large Pot" or "Pot"
+						local entry = new_pot_entry(p.pot, p.inside, label, p.pot.Parent, duration)
+						if entry then list[#list + 1] = entry end
+					end
+				end
 			end
 		end
 	end
@@ -315,11 +337,17 @@ end
 
 local function rebuild_plug_pots()
 	local list = {}
-	local stove = get_path(ws, { "Map", "Map", "Buildings", "Gundealerbuilding", "Stove" })
-	if utility.IsValid(stove) then
-		for _, p in ipairs(collect_pots(stove)) do
-			local entry = new_pot_entry(p.pot, p.inside, "Plug Pot", p.pot.Parent, DURATION_PLUG)
-			if entry then list[#list + 1] = entry end
+	local seen = {}
+	local building_obj = get_path(ws, { "Map", "Map", "Buildings", "Gundealerbuilding" })
+	if utility.IsValid(building_obj) then
+		for _, stove in ipairs(collect_stoves(building_obj)) do
+			for _, p in ipairs(collect_pots(stove)) do
+				if not seen[p.pot] then
+					seen[p.pot] = true
+					local entry = new_pot_entry(p.pot, p.inside, "Plug Pot", p.pot.Parent, DURATION_PLUG)
+					if entry then list[#list + 1] = entry end
+				end
+			end
 		end
 	end
 	plug_pots = list
