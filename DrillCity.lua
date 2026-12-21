@@ -719,9 +719,8 @@ local function render_pot_timers_ui()
 	end
 
 	local x = sw - w - POT_TIMER_MARGIN
-	local y = sh - h - POT_TIMER_MARGIN
+	local y = POT_TIMER_MARGIN
 	if x < 0 then x = 0 end
-	if y < 0 then y = 0 end
 
 	local actual_w, actual_h = draw.Window(x, y, "pot_timers", "Pot Timers", items)
 	if actual_w and actual_h then
