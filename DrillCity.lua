@@ -4,11 +4,13 @@ local DEFAULTS = {
 	buildings_esp   = false,
 	garage_pot_esp  = true,
 	plug_pot_esp    = false,
+	pot_timer_esp   = true,
 	backpack_esp    = true,
 	backpack_radius = 150,
 	esp_size        = 13,
 	esp_dist        = 500,
 	esp_color       = { 1, 1, 1, 1 },
+	pot_color       = { 1, 1, 1, 1 },
 }
 
 local TOOL_REFRESH_MS        = 500
@@ -44,6 +46,11 @@ local COOKING_GRAY_TOL       = 5
 
 local LABEL_OFFSET           = 10
 local TAKEOUT_COLOR          = { 1, 0, 0, 1 }
+
+local POT_TIMER_MARGIN       = 10
+local POT_TIMER_EST_W        = 240
+local POT_TIMER_EST_H_PER    = 19
+local POT_TIMER_EST_H_BASE   = 40
 
 local ws = game.Workspace
 
@@ -111,12 +118,30 @@ local function scan_buildings()
 	return names, entries
 end
 
-local building_names, buildings = scan_buildings()
-if #building_names == 0 then
-	building_names = { "Building201" }
+local function build_building_list()
+	local scanned, entries = scan_buildings()
+	local list = {}
+	local seen = {}
+	for _, n in ipairs(scanned) do
+		if not seen[n] then
+			seen[n] = true
+			list[#list + 1] = n
+		end
+	end
+	for i = 201, 250 do
+		local n = "Building" .. i
+		if not seen[n] then
+			seen[n] = true
+			list[#list + 1] = n
+		end
+	end
+	return list, entries
 end
 
+local building_names, buildings = build_building_list()
+
 menu.AddTab("Visuals", "V")
+
 menu.AddGroup("Visuals", "ESP")
 
 menu.AddCheckbox("Visuals", "ESP", "item_esp",       "Item ESP",        DEFAULTS.item_esp)
@@ -126,17 +151,19 @@ menu.AddCheckbox("Visuals", "ESP", "garage_pot_esp", "Garage Pots ESP", DEFAULTS
 menu.AddCombo("Visuals", "ESP", "garage_building", "Building",
 	building_names, 0, { parent = "garage_pot_esp" })
 menu.AddCheckbox("Visuals", "ESP", "plug_pot_esp",   "Plug Pots ESP",   DEFAULTS.plug_pot_esp)
+menu.AddCheckbox("Visuals", "ESP", "pot_timer_esp",  "Pot Timers UI",   DEFAULTS.pot_timer_esp)
 menu.AddCheckbox("Visuals", "ESP", "backpack_esp",   "Backpack ESP",    DEFAULTS.backpack_esp)
 menu.AddSliderInt("Visuals", "ESP", "backpack_radius", "FOV radius",
 	20, 300, DEFAULTS.backpack_radius, "%d px", { parent = "backpack_esp" })
 
-menu.AddSeparator("Visuals", "ESP")
+menu.AddGroup("Visuals", "Style")
 
-menu.AddSliderInt("Visuals", "ESP", "esp_size", "Font size",
+menu.AddSliderInt("Visuals", "Style", "esp_size", "Font size",
 	8, 48, DEFAULTS.esp_size, "%d")
-menu.AddSliderInt("Visuals", "ESP", "esp_dist", "Max distance",
+menu.AddSliderInt("Visuals", "Style", "esp_dist", "Max distance",
 	50, 2000, DEFAULTS.esp_dist, "%d studs")
-menu.AddColorpicker("Visuals", "ESP", "esp_color", "Color", DEFAULTS.esp_color)
+menu.AddColorpicker("Visuals", "Style", "esp_color", "ESP Color", DEFAULTS.esp_color)
+menu.AddColorpicker("Visuals", "Style", "pot_color", "Pot Color", DEFAULTS.pot_color)
 
 local tools       = {}
 local vehicles    = {}
@@ -147,14 +174,17 @@ local veh_rr      = 1
 local garage_rr   = 1
 local plug_rr     = 1
 
-local frame_count          = 0
-local screen_w, screen_h   = 0, 0
-local screen_refresh_frame = -1000
-local cached_color         = DEFAULTS.esp_color
-local color_refresh_frame  = -1000
+local frame_count              = 0
+local screen_w, screen_h       = 0, 0
+local screen_refresh_frame     = -1000
+local cached_color             = DEFAULTS.esp_color
+local color_refresh_frame      = -1000
+local cached_pot_color         = DEFAULTS.pot_color
+local pot_color_refresh_frame  = -1000
 
 local backpack_cache = { userid = nil, items = {}, time = 0 }
 local pot_states     = {}
+local pot_ui_size    = { w = POT_TIMER_EST_W, h = 200 }
 
 local function new_pot_entry(pot, inside, label, parent, duration)
 	local part = find_position_part(pot)
@@ -243,7 +273,7 @@ end
 local function get_selected_building()
 	local idx = menu.Get("garage_building")
 	if idx == nil then idx = 0 end
-	return building_names[idx + 1] or building_names[1] or "Building201"
+	return building_names[idx + 1] or "Building201"
 end
 
 local function pot_state_key(inside)
@@ -374,6 +404,14 @@ local function get_color()
 		color_refresh_frame = frame_count
 	end
 	return cached_color
+end
+
+local function get_pot_color()
+	if frame_count - pot_color_refresh_frame >= COLOR_REFRESH then
+		cached_pot_color        = menu.GetColor("pot_color")
+		pot_color_refresh_frame = frame_count
+	end
+	return cached_pot_color
 end
 
 local function measure(item, label, size)
@@ -596,6 +634,72 @@ local function render_pots(list, size, color, max_sq, cos_sq, cx, cy, cz, lx, ly
 	end
 end
 
+local function collect_pot_timer_entries()
+	local entries = {}
+	local function process(list)
+		for i = 1, #list do
+			local item  = list[i]
+			local key   = pot_state_key(item.inside)
+			local state = key and pot_states[key]
+			if state and state.cooking and not state.hidden then
+				local remaining = item.duration - (utility.GetTime() - state.start)
+				entries[#entries + 1] = {
+					remaining = remaining,
+					label     = item.label,
+				}
+			end
+		end
+	end
+	process(garage_pots)
+	process(plug_pots)
+	table.sort(entries, function(a, b) return a.remaining < b.remaining end)
+	return entries
+end
+
+local function format_timer_line(e)
+	if e.remaining <= 0 then
+		return e.label .. "  ★ TAKE OUT"
+	end
+	if e.remaining < 10 then
+		return string.format("%s  ★ 0:%02d", e.label, math.ceil(e.remaining))
+	end
+	local mins = math.floor(e.remaining / 60)
+	local secs = math.floor(e.remaining % 60)
+	return string.format("%s  %d:%02d", e.label, mins, secs)
+end
+
+local function render_pot_timers_ui()
+	local sw, sh = get_screen_size()
+	if sw <= 0 or sh <= 0 then return end
+
+	local entries = collect_pot_timer_entries()
+	if #entries == 0 then return end
+
+	local items = {}
+	for i = 1, #entries do
+		items[i] = format_timer_line(entries[i])
+	end
+
+	local est_h = POT_TIMER_EST_H_BASE + #items * POT_TIMER_EST_H_PER
+	local w = pot_ui_size.w
+	local h = pot_ui_size.h > 0 and pot_ui_size.h or est_h
+	if pot_ui_size.w == POT_TIMER_EST_W and pot_ui_size.h == 200 then
+		w = POT_TIMER_EST_W
+		h = est_h
+	end
+
+	local x = sw - w - POT_TIMER_MARGIN
+	local y = sh - h - POT_TIMER_MARGIN
+	if x < 0 then x = 0 end
+	if y < 0 then y = 0 end
+
+	local actual_w, actual_h = draw.Window(x, y, "pot_timers", "Pot Timers", items)
+	if actual_w and actual_h then
+		pot_ui_size.w = actual_w
+		pot_ui_size.h = actual_h
+	end
+end
+
 local function find_backpack_instance(target)
 	local pinst = target.Player
 	if not utility.IsValid(pinst) then
@@ -724,8 +828,11 @@ OnFrame = function()
 	local show_garage_pots = menu.Get("garage_pot_esp")
 	local show_plug_pots   = menu.Get("plug_pot_esp")
 	local show_backpack    = menu.Get("backpack_esp")
+	local show_pot_timer   = menu.Get("pot_timer_esp")
+
 	if not (show_tools or show_vehicles or show_buildings
-	        or show_garage_pots or show_plug_pots or show_backpack)
+	        or show_garage_pots or show_plug_pots
+	        or show_backpack or show_pot_timer)
 	then
 		return
 	end
@@ -764,10 +871,11 @@ OnFrame = function()
 				math.max(1, math.ceil(n_plug_pots / POT_POSITION_CYCLE)))
 		end
 
-		local size     = menu.Get("esp_size")
-		local max_dist = menu.Get("esp_dist")
-		local color    = get_color()
-		local max_sq   = max_dist * max_dist
+		local size      = menu.Get("esp_size")
+		local max_dist  = menu.Get("esp_dist")
+		local esp_col   = get_color()
+		local pot_col   = get_pot_color()
+		local max_sq    = max_dist * max_dist
 
 		local cam  = camera.GetPosition()
 		local look = camera.GetLookVector()
@@ -778,23 +886,23 @@ OnFrame = function()
 			if sw > 0 and sh > 0 then
 				local cos_sq = frustum_cos_sq(sw, sh)
 				if want_tools then
-					render_list(tools, size, color, max_sq, cos_sq,
+					render_list(tools, size, esp_col, max_sq, cos_sq,
 						cx, cy, cz, lx, ly, lz, sw, sh)
 				end
 				if want_vehicles then
-					render_list(vehicles, size, color, max_sq, cos_sq,
+					render_list(vehicles, size, esp_col, max_sq, cos_sq,
 						cx, cy, cz, lx, ly, lz, sw, sh)
 				end
 				if want_buildings then
-					render_list(buildings, size, color, max_sq, cos_sq,
+					render_list(buildings, size, esp_col, max_sq, cos_sq,
 						cx, cy, cz, lx, ly, lz, sw, sh)
 				end
 				if want_garage_pots then
-					render_pots(garage_pots, size, color, max_sq, cos_sq,
+					render_pots(garage_pots, size, pot_col, max_sq, cos_sq,
 						cx, cy, cz, lx, ly, lz, sw, sh)
 				end
 				if want_plug_pots then
-					render_pots(plug_pots, size, color, max_sq, cos_sq,
+					render_pots(plug_pots, size, pot_col, max_sq, cos_sq,
 						cx, cy, cz, lx, ly, lz, sw, sh)
 				end
 			end
@@ -803,5 +911,9 @@ OnFrame = function()
 
 	if show_backpack then
 		render_backpack_esp()
+	end
+
+	if show_pot_timer then
+		render_pot_timers_ui()
 	end
 end
