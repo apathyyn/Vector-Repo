@@ -119,7 +119,10 @@ local function scan_buildings()
 end
 
 local function building_sort_key(name)
-	local num = name:match("(%d+)$")
+	if type(name) ~= "string" then return 1, 0 end
+	local num = name:match("Building%s*(%d+)")
+	if num then return 0, tonumber(num) end
+	num = name:match("(%d+)")
 	if num then return 0, tonumber(num) end
 	return 1, 0
 end
@@ -129,7 +132,10 @@ local function sort_building_names(list)
 		local ta, na = building_sort_key(a)
 		local tb, nb = building_sort_key(b)
 		if ta ~= tb then return ta < tb end
-		if ta == 0 then return na < nb end
+		if ta == 0 then
+			if na ~= nb then return na < nb end
+			return a < b
+		end
 		return a < b
 	end)
 end
@@ -201,14 +207,48 @@ local pot_color_refresh_frame  = -1000
 
 local backpack_cache = { userid = nil, items = {}, time = 0 }
 local pot_states     = {}
-local pot_ui_size    = { w = POT_TIMER_EST_W, h = 200 }
+
+local pot_ui_size = { w = POT_TIMER_EST_W, h = POT_TIMER_EST_H_BASE + 3 * POT_TIMER_EST_H_PER }
+local pot_ui_measured = false
+
+local function pot_state_key(inside)
+	if not utility.IsValid(inside) then return nil end
+	local ok, addr = pcall(function() return inside.Address end)
+	if ok and addr and addr ~= 0 then return addr end
+	return inside
+end
+
+local function ensure_state(key)
+	local s = pot_states[key]
+	if not s then
+		s = { cooking = false, start = 0, not_cooking_count = 0, hidden = false }
+		pot_states[key] = s
+	end
+	return s
+end
+
+local function prune_pot_states()
+	local valid = {}
+	for i = 1, #garage_pots do
+		local k = garage_pots[i].state_key
+		if k then valid[k] = true end
+	end
+	for i = 1, #plug_pots do
+		local k = plug_pots[i].state_key
+		if k then valid[k] = true end
+	end
+	for k in pairs(pot_states) do
+		if not valid[k] then pot_states[k] = nil end
+	end
+end
 
 local function new_pot_entry(pot, inside, label, parent, duration)
 	local part = find_position_part(pot)
 	if not part then return nil end
 	local e = new_entry(pot, part, label, parent)
-	e.inside   = inside
-	e.duration = duration
+	e.inside    = inside
+	e.duration  = duration
+	e.state_key = pot_state_key(inside)
 	return e
 end
 
@@ -291,37 +331,6 @@ local function get_selected_building()
 	local idx = menu.Get("garage_building")
 	if idx == nil then idx = 0 end
 	return building_names[idx + 1] or "Building201"
-end
-
-local function pot_state_key(inside)
-	if not utility.IsValid(inside) then return nil end
-	local ok, addr = pcall(function() return inside.Address end)
-	if ok and addr and addr ~= 0 then return addr end
-	return inside
-end
-
-local function ensure_state(key)
-	local s = pot_states[key]
-	if not s then
-		s = { cooking = false, start = 0, not_cooking_count = 0, hidden = false }
-		pot_states[key] = s
-	end
-	return s
-end
-
-local function prune_pot_states()
-	local valid = {}
-	for i = 1, #garage_pots do
-		local k = pot_state_key(garage_pots[i].inside)
-		if k then valid[k] = true end
-	end
-	for i = 1, #plug_pots do
-		local k = pot_state_key(plug_pots[i].inside)
-		if k then valid[k] = true end
-	end
-	for k in pairs(pot_states) do
-		if not valid[k] then pot_states[k] = nil end
-	end
 end
 
 local function rebuild_tools()
@@ -550,8 +559,9 @@ end
 
 local function check_pot_cooking(item)
 	local inside = item.inside
-	local key    = pot_state_key(inside)
+	local key    = item.state_key or pot_state_key(inside)
 	if not key then return end
+	item.state_key = key
 	local state = ensure_state(key)
 
 	state.hidden = not is_pot_visible(item.obj, item.part)
@@ -614,36 +624,36 @@ local function check_cooking()
 	for i = 1, #plug_pots   do check_pot_cooking(plug_pots[i])   end
 end
 
-local function pot_label(item)
-	local key   = pot_state_key(item.inside)
+local function pot_label(item, now)
+	local key   = item.state_key or pot_state_key(item.inside)
 	local state = key and pot_states[key]
 	if state and state.cooking then
-		local now       = utility.GetTime()
 		local remaining = item.duration - (now - state.start)
 		if remaining <= 0 then
-			return "Take out now"
+			return "Take out now", true
 		end
 		local mins = math.floor(remaining / 60)
 		local secs = math.floor(remaining % 60)
-		return string.format("Cooking (%d:%02d)", mins, secs)
+		return string.format("Cooking (%d:%02d)", mins, secs), false
 	end
-	return item.label
+	return item.label, false
 end
 
 local function render_pots(list, size, color, max_sq, cos_sq, cx, cy, cz, lx, ly, lz, sw, sh)
+	local now = utility.GetTime()
 	for i = 1, #list do
 		local item = list[i]
 		local pos  = item.pos
 		if pos and utility.IsValid(item.part) then
-			local key   = pot_state_key(item.inside)
+			local key   = item.state_key or pot_state_key(item.inside)
 			local state = key and pot_states[key]
 			if not (state and state.hidden) then
 				local sx, sy = project_and_cull(pos, max_sq, cos_sq,
 					cx, cy, cz, lx, ly, lz, sw, sh)
 				if sx then
-					local label  = pot_label(item)
+					local label, is_takeout = pot_label(item, now)
 					local tw, th = measure(item, label, size)
-					local col    = label == "Take out now" and TAKEOUT_COLOR or color
+					local col    = is_takeout and TAKEOUT_COLOR or color
 					draw.Text(sx - tw / 2, sy - th - LABEL_OFFSET, label, col, size)
 				end
 			end
@@ -653,15 +663,15 @@ end
 
 local function collect_pot_timer_entries()
 	local entries = {}
+	local now = utility.GetTime()
 	local function process(list)
 		for i = 1, #list do
 			local item  = list[i]
-			local key   = pot_state_key(item.inside)
+			local key   = item.state_key or pot_state_key(item.inside)
 			local state = key and pot_states[key]
 			if state and state.cooking and not state.hidden then
-				local remaining = item.duration - (utility.GetTime() - state.start)
 				entries[#entries + 1] = {
-					remaining = remaining,
+					remaining = item.duration - (now - state.start),
 					label     = item.label,
 				}
 			end
@@ -680,7 +690,7 @@ local function format_timer_line(e)
 		return e.label .. "  ★ TAKE OUT"
 	end
 	if e.remaining < 10 then
-		return string.format("%s  ★ 0:%02d", e.label, math.ceil(e.remaining))
+		return string.format("%s  ★ 0:%02d", e.label, math.max(0, math.floor(e.remaining)))
 	end
 	local mins = math.floor(e.remaining / 60)
 	local secs = math.floor(e.remaining % 60)
@@ -699,12 +709,13 @@ local function render_pot_timers_ui()
 		items[i] = format_timer_line(entries[i])
 	end
 
-	local est_h = POT_TIMER_EST_H_BASE + #items * POT_TIMER_EST_H_PER
-	local w = pot_ui_size.w
-	local h = pot_ui_size.h > 0 and pot_ui_size.h or est_h
-	if pot_ui_size.w == POT_TIMER_EST_W and pot_ui_size.h == 200 then
+	local w, h
+	if pot_ui_measured then
+		w = pot_ui_size.w
+		h = pot_ui_size.h
+	else
 		w = POT_TIMER_EST_W
-		h = est_h
+		h = POT_TIMER_EST_H_BASE + #items * POT_TIMER_EST_H_PER
 	end
 
 	local x = sw - w - POT_TIMER_MARGIN
@@ -716,6 +727,7 @@ local function render_pot_timers_ui()
 	if actual_w and actual_h then
 		pot_ui_size.w = actual_w
 		pot_ui_size.h = actual_h
+		pot_ui_measured = true
 	end
 end
 
