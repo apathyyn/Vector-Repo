@@ -118,6 +118,22 @@ local function scan_buildings()
 	return names, entries
 end
 
+local function building_sort_key(name)
+	local num = name:match("(%d+)$")
+	if num then return 0, tonumber(num) end
+	return 1, 0
+end
+
+local function sort_building_names(list)
+	table.sort(list, function(a, b)
+		local ta, na = building_sort_key(a)
+		local tb, nb = building_sort_key(b)
+		if ta ~= tb then return ta < tb end
+		if ta == 0 then return na < nb end
+		return a < b
+	end)
+end
+
 local function build_building_list()
 	local scanned, entries = scan_buildings()
 	local list = {}
@@ -135,6 +151,7 @@ local function build_building_list()
 			list[#list + 1] = n
 		end
 	end
+	sort_building_names(list)
 	return list, entries
 end
 
@@ -651,7 +668,9 @@ local function collect_pot_timer_entries()
 		end
 	end
 	process(garage_pots)
-	process(plug_pots)
+	if menu.Get("plug_pot_esp") then
+		process(plug_pots)
+	end
 	table.sort(entries, function(a, b) return a.remaining < b.remaining end)
 	return entries
 end
