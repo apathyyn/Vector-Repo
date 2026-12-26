@@ -49,6 +49,8 @@ local COOKING_GRAY_TOL         = 5
 
 local LABEL_OFFSET             = 10
 local TAKEOUT_COLOR            = { 1, 0, 0, 1 }
+local CANE_RED                 = { 1.0, 0.1, 0.1, 1 }
+local CANE_WHITE               = { 1.0, 1.0, 1.0, 1 }
 
 local POT_TIMER_MARGIN         = 10
 local POT_TIMER_EST_W          = 240
@@ -232,6 +234,9 @@ local pot_states     = {}
 
 local pot_ui_size = { w = POT_TIMER_EST_W, h = POT_TIMER_EST_H_BASE + 3 * POT_TIMER_EST_H_PER }
 local pot_ui_measured = false
+
+-- Per-character layout cache for candy-cane labels (label + size keyed).
+local cane_label_cache = {}
 
 -- ============================================================================
 -- Pot state machine helpers
@@ -585,6 +590,57 @@ local function render_list(list, size, color, max_sq, cos_sq, cx, cy, cz, lx, ly
 			if sx then
 				local tw, th = measure(item, item.label, size)
 				draw.Text(sx - tw / 2, sy - th / 2, item.label, color, size)
+			end
+		end
+	end
+end
+
+-- Per-character layout for candy-cane labels.
+-- Measuring each cumulative prefix once gives kerning-aware offsets, and the
+-- cache means GetTextSize is called once per (label, size) pair, not per frame.
+local function get_cane_char_layout(label, size)
+	local key = label .. "|" .. tostring(size)
+	local cached = cane_label_cache[key]
+	if cached then return cached end
+
+	local chars  = {}
+	local prefix = ""
+	local prev_w = 0
+	for c = 1, #label do
+		local ch = label:sub(c, c)
+		prefix = prefix .. ch
+		local w = draw.GetTextSize(prefix, size)
+		chars[#chars + 1] = {
+			ch     = ch,
+			offset = prev_w,
+			red    = (c % 2 == 1),   -- R W R W ...
+		}
+		prev_w = w
+	end
+
+	local total_w, total_h = draw.GetTextSize(label, size)
+	local layout = { chars = chars, total_w = total_w, total_h = total_h }
+	cane_label_cache[key] = layout
+	return layout
+end
+
+local function render_candycanes(list, size, max_sq, cos_sq, cx, cy, cz, lx, ly, lz, sw, sh)
+	for i = 1, #list do
+		local item = list[i]
+		local pos  = item.pos
+		if pos and utility.IsValid(item.part) then
+			local sx, sy = project_and_cull(pos, max_sq, cos_sq,
+				cx, cy, cz, lx, ly, lz, sw, sh)
+			if sx then
+				local layout = get_cane_char_layout(item.label, size)
+				local x0 = sx - layout.total_w / 2
+				local y0 = sy - layout.total_h / 2
+				local chars = layout.chars
+				for c = 1, #chars do
+					local ch  = chars[c]
+					local col = ch.red and CANE_RED or CANE_WHITE
+					draw.Text(x0 + ch.offset, y0, ch.ch, col, size)
+				end
 			end
 		end
 	end
@@ -1039,7 +1095,7 @@ OnFrame = function()
 						cx, cy, cz, lx, ly, lz, sw, sh)
 				end
 				if want_candycanes then
-					render_list(candycanes, size, esp_col, max_sq, cos_sq,
+					render_candycanes(candycanes, size, max_sq, cos_sq,
 						cx, cy, cz, lx, ly, lz, sw, sh)
 				end
 				if want_garage_pots then
