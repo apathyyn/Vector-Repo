@@ -2,6 +2,7 @@ local DEFAULTS = {
 	item_esp        = true,
 	vehicle_esp     = false,
 	buildings_esp   = false,
+	candycanes_esp  = false,
 	garage_pot_esp  = true,
 	plug_pot_esp    = false,
 	pot_timer_esp   = true,
@@ -13,46 +14,52 @@ local DEFAULTS = {
 	pot_color       = { 1, 1, 1, 1 },
 }
 
-local TOOL_REFRESH_MS        = 500
-local VEHICLE_REFRESH_MS     = 1000
-local BUILDINGS_REFRESH_MS   = 2000
-local POT_REFRESH_MS         = 2000
-local COOKING_CHECK_MS       = 250
+local TOOL_REFRESH_MS          = 500
+local VEHICLE_REFRESH_MS       = 1000
+local BUILDINGS_REFRESH_MS     = 2000
+local CANDYCANE_REFRESH_MS     = 1000
+local POT_REFRESH_MS           = 2000
+local COOKING_CHECK_MS         = 250
 
-local TOOL_POSITION_CYCLE    = 12
-local VEHICLE_POSITION_CYCLE = 6
-local POT_POSITION_CYCLE     = 12
+local TOOL_POSITION_CYCLE      = 12
+local VEHICLE_POSITION_CYCLE   = 6
+local CANDYCANE_POSITION_CYCLE = 8
+local POT_POSITION_CYCLE       = 12
 
-local SCREEN_SIZE_REFRESH    = 30
-local COLOR_REFRESH          = 15
+local SCREEN_SIZE_REFRESH      = 30
+local COLOR_REFRESH            = 15
 
-local BACKPACK_REFRESH       = 0.25
-local BACKPACK_LEFT_MARGIN   = 10
-local WINDOW_MARGIN_H        = 120
+local BACKPACK_REFRESH         = 0.25
+local BACKPACK_LEFT_MARGIN     = 10
+local WINDOW_MARGIN_H          = 120
 
-local DURATION_PLUG          = 120
-local DURATION_POT           = 120
-local DURATION_LARGE_POT     = 180
+local DURATION_PLUG            = 120
+local DURATION_POT             = 120
+local DURATION_LARGE_POT       = 180
 
 local SIZE_NORMAL_X, SIZE_NORMAL_Y, SIZE_NORMAL_Z = 0.302, 1.0, 1.3
 local SIZE_LARGE_X,  SIZE_LARGE_Y,  SIZE_LARGE_Z  = 0.302, 1.4, 1.82
-local SIZE_TOL               = 0.05
+local SIZE_TOL                 = 0.05
 
-local COOKING_TRANS_MAX      = 0.5
-local NOT_COOKING_TRANS_MIN  = 0.9
-local NOT_COOKING_DEBOUNCE   = 4
-local COOKING_GRAY_BASE      = 218
-local COOKING_GRAY_TOL       = 5
+local COOKING_TRANS_MAX        = 0.5
+local NOT_COOKING_TRANS_MIN    = 0.9
+local NOT_COOKING_DEBOUNCE     = 4
+local COOKING_GRAY_BASE        = 218
+local COOKING_GRAY_TOL         = 5
 
-local LABEL_OFFSET           = 10
-local TAKEOUT_COLOR          = { 1, 0, 0, 1 }
+local LABEL_OFFSET             = 10
+local TAKEOUT_COLOR            = { 1, 0, 0, 1 }
 
-local POT_TIMER_MARGIN       = 10
-local POT_TIMER_EST_W        = 240
-local POT_TIMER_EST_H_PER    = 19
-local POT_TIMER_EST_H_BASE   = 40
+local POT_TIMER_MARGIN         = 10
+local POT_TIMER_EST_W          = 240
+local POT_TIMER_EST_H_PER      = 19
+local POT_TIMER_EST_H_BASE     = 40
 
 local ws = game.Workspace
+
+-- ============================================================================
+-- Utility helpers
+-- ============================================================================
 
 local function clamp(v, lo, hi)
 	if v < lo then return lo end
@@ -98,6 +105,10 @@ local function new_entry(obj, part, label, parent)
 		text_h          = 0,
 	}
 end
+
+-- ============================================================================
+-- Buildings scan / sort (used by both Buildings ESP and Garage Pot selector)
+-- ============================================================================
 
 local function scan_buildings()
 	local names   = {}
@@ -163,19 +174,24 @@ end
 
 local building_names, buildings = build_building_list()
 
+-- ============================================================================
+-- Menu
+-- ============================================================================
+
 menu.AddTab("Visuals", "V")
 
 menu.AddGroup("Visuals", "ESP")
 
-menu.AddCheckbox("Visuals", "ESP", "item_esp",       "Item ESP",        DEFAULTS.item_esp)
-menu.AddCheckbox("Visuals", "ESP", "vehicle_esp",    "Vehicle ESP",     DEFAULTS.vehicle_esp)
-menu.AddCheckbox("Visuals", "ESP", "buildings_esp",  "Buildings ESP",   DEFAULTS.buildings_esp)
-menu.AddCheckbox("Visuals", "ESP", "garage_pot_esp", "Garage Pots ESP", DEFAULTS.garage_pot_esp)
+menu.AddCheckbox("Visuals", "ESP", "item_esp",        "Item ESP",         DEFAULTS.item_esp)
+menu.AddCheckbox("Visuals", "ESP", "vehicle_esp",     "Vehicle ESP",      DEFAULTS.vehicle_esp)
+menu.AddCheckbox("Visuals", "ESP", "buildings_esp",   "Buildings ESP",    DEFAULTS.buildings_esp)
+menu.AddCheckbox("Visuals", "ESP", "candycanes_esp",  "Candy Canes ESP",  DEFAULTS.candycanes_esp)
+menu.AddCheckbox("Visuals", "ESP", "garage_pot_esp",  "Garage Pots ESP",  DEFAULTS.garage_pot_esp)
 menu.AddCombo("Visuals", "ESP", "garage_building", "Building",
 	building_names, 0, { parent = "garage_pot_esp" })
-menu.AddCheckbox("Visuals", "ESP", "plug_pot_esp",   "Plug Pots ESP",   DEFAULTS.plug_pot_esp)
-menu.AddCheckbox("Visuals", "ESP", "pot_timer_esp",  "Pot Timers UI",   DEFAULTS.pot_timer_esp)
-menu.AddCheckbox("Visuals", "ESP", "backpack_esp",   "Backpack ESP",    DEFAULTS.backpack_esp)
+menu.AddCheckbox("Visuals", "ESP", "plug_pot_esp",    "Plug Pots ESP",    DEFAULTS.plug_pot_esp)
+menu.AddCheckbox("Visuals", "ESP", "pot_timer_esp",   "Pot Timers UI",    DEFAULTS.pot_timer_esp)
+menu.AddCheckbox("Visuals", "ESP", "backpack_esp",    "Backpack ESP",     DEFAULTS.backpack_esp)
 menu.AddSliderInt("Visuals", "ESP", "backpack_radius", "FOV radius",
 	20, 300, DEFAULTS.backpack_radius, "%d px", { parent = "backpack_esp" })
 
@@ -188,12 +204,18 @@ menu.AddSliderInt("Visuals", "Style", "esp_dist", "Max distance",
 menu.AddColorpicker("Visuals", "Style", "esp_color", "ESP Color", DEFAULTS.esp_color)
 menu.AddColorpicker("Visuals", "Style", "pot_color", "Pot Color", DEFAULTS.pot_color)
 
+-- ============================================================================
+-- State
+-- ============================================================================
+
 local tools       = {}
 local vehicles    = {}
+local candycanes  = {}
 local garage_pots = {}
 local plug_pots   = {}
 local tool_rr     = 1
 local veh_rr      = 1
+local candy_rr    = 1
 local garage_rr   = 1
 local plug_rr     = 1
 
@@ -210,6 +232,10 @@ local pot_states     = {}
 
 local pot_ui_size = { w = POT_TIMER_EST_W, h = POT_TIMER_EST_H_BASE + 3 * POT_TIMER_EST_H_PER }
 local pot_ui_measured = false
+
+-- ============================================================================
+-- Pot state machine helpers
+-- ============================================================================
 
 local function pot_state_key(inside)
 	if not utility.IsValid(inside) then return nil end
@@ -333,6 +359,10 @@ local function get_selected_building()
 	return building_names[idx + 1] or "Building201"
 end
 
+-- ============================================================================
+-- Rebuilders
+-- ============================================================================
+
 local function rebuild_tools()
 	local list = {}
 	for _, obj in ipairs(ws:GetChildren()) do
@@ -365,6 +395,42 @@ end
 local function rebuild_buildings()
 	local _, entries = scan_buildings()
 	buildings = entries
+end
+
+-- Handles every plausible shape of Workspace.ChristmasCanes.CandyCane:
+--   * a single BasePart
+--   * a Model with a Handle / nested part (single cane)
+--   * a Folder/Model whose children are individual canes
+local function rebuild_candycanes()
+	local list = {}
+	local node = get_path(ws, { "ChristmasCanes", "CandyCane" })
+	if not utility.IsValid(node) then
+		candycanes = list
+		candy_rr   = 1
+		return
+	end
+
+	if node:IsA("BasePart") then
+		list[1] = new_entry(node, node, "CandyCane", node.Parent)
+	else
+		local seen = {}
+		for _, child in ipairs(node:GetChildren()) do
+			local part = find_position_part(child)
+			if part and not seen[part] then
+				seen[part] = true
+				list[#list + 1] = new_entry(child, part, "CandyCane", node)
+			end
+		end
+		if #list == 0 then
+			local part = find_position_part(node)
+			if part then
+				list[1] = new_entry(node, part, "CandyCane", node.Parent)
+			end
+		end
+	end
+
+	candycanes = list
+	candy_rr   = 1
 end
 
 local function rebuild_garage_pots()
@@ -416,6 +482,10 @@ local function rebuild_pots()
 	prune_pot_states()
 end
 
+-- ============================================================================
+-- Throttled caches
+-- ============================================================================
+
 local function get_screen_size()
 	if frame_count - screen_refresh_frame >= SCREEN_SIZE_REFRESH then
 		screen_w, screen_h   = draw.GetScreenSize()
@@ -449,6 +519,10 @@ local function measure(item, label, size)
 	return item.text_w, item.text_h
 end
 
+-- ============================================================================
+-- Entry validity + round-robin position refresh
+-- ============================================================================
+
 local function entry_valid(item)
 	if not utility.IsValid(item.obj) then return false end
 	return item.obj.Parent == item.expected_parent
@@ -472,6 +546,10 @@ local function refresh_positions(list, cursor, budget)
 	return cursor
 end
 
+-- ============================================================================
+-- Frustum culling + projection
+-- ============================================================================
+
 local function frustum_cos_sq(sw, sh)
 	local fov = camera.GetFov()
 	if not fov or fov <= 0 or sw <= 0 or sh <= 0 then return 0 end
@@ -493,6 +571,10 @@ local function project_and_cull(pos, max_sq, cos_sq, cx, cy, cz, lx, ly, lz, sw,
 	return sx, sy
 end
 
+-- ============================================================================
+-- Renderers
+-- ============================================================================
+
 local function render_list(list, size, color, max_sq, cos_sq, cx, cy, cz, lx, ly, lz, sw, sh)
 	for i = 1, #list do
 		local item = list[i]
@@ -507,6 +589,10 @@ local function render_list(list, size, color, max_sq, cos_sq, cx, cy, cz, lx, ly
 		end
 	end
 end
+
+-- ============================================================================
+-- Cooking detection
+-- ============================================================================
 
 local function read_inside(inside)
 	if not utility.IsValid(inside) then return nil end
@@ -661,6 +747,10 @@ local function render_pots(list, size, color, max_sq, cos_sq, cx, cy, cz, lx, ly
 	end
 end
 
+-- ============================================================================
+-- Pot timer window
+-- ============================================================================
+
 local function collect_pot_timer_entries()
 	local entries = {}
 	local now = utility.GetTime()
@@ -687,10 +777,10 @@ end
 
 local function format_timer_line(e)
 	if e.remaining <= 0 then
-		return e.label .. "  ★ TAKE OUT"
+		return e.label .. "  \xE2\x98\x85 TAKE OUT"
 	end
 	if e.remaining < 10 then
-		return string.format("%s  ★ 0:%02d", e.label, math.max(0, math.floor(e.remaining)))
+		return string.format("%s  \xE2\x98\x85 0:%02d", e.label, math.max(0, math.floor(e.remaining)))
 	end
 	local mins = math.floor(e.remaining / 60)
 	local secs = math.floor(e.remaining % 60)
@@ -729,6 +819,10 @@ local function render_pot_timers_ui()
 		pot_ui_measured = true
 	end
 end
+
+-- ============================================================================
+-- Backpack ESP
+-- ============================================================================
 
 local function find_backpack_instance(target)
 	local pinst = target.Player
@@ -836,6 +930,10 @@ local function render_backpack_esp()
 	draw.Window(wx, wy, "backpack_esp", safe_name(target) .. "'s Backpack", items)
 end
 
+-- ============================================================================
+-- Wiring
+-- ============================================================================
+
 menu.SetCallback("garage_building", function()
 	rebuild_garage_pots()
 	prune_pot_states()
@@ -843,24 +941,31 @@ end)
 
 rebuild_tools()
 rebuild_vehicles()
+rebuild_candycanes()
 rebuild_pots()
 
-thread.Create(rebuild_tools,     TOOL_REFRESH_MS)
-thread.Create(rebuild_vehicles,  VEHICLE_REFRESH_MS)
-thread.Create(rebuild_buildings, BUILDINGS_REFRESH_MS)
-thread.Create(rebuild_pots,      POT_REFRESH_MS)
-thread.Create(check_cooking,     COOKING_CHECK_MS)
+thread.Create(rebuild_tools,      TOOL_REFRESH_MS)
+thread.Create(rebuild_vehicles,   VEHICLE_REFRESH_MS)
+thread.Create(rebuild_buildings,  BUILDINGS_REFRESH_MS)
+thread.Create(rebuild_candycanes, CANDYCANE_REFRESH_MS)
+thread.Create(rebuild_pots,       POT_REFRESH_MS)
+thread.Create(check_cooking,      COOKING_CHECK_MS)
+
+-- ============================================================================
+-- Frame loop
+-- ============================================================================
 
 OnFrame = function()
 	local show_tools       = menu.Get("item_esp")
 	local show_vehicles    = menu.Get("vehicle_esp")
 	local show_buildings   = menu.Get("buildings_esp")
+	local show_candycanes  = menu.Get("candycanes_esp")
 	local show_garage_pots = menu.Get("garage_pot_esp")
 	local show_plug_pots   = menu.Get("plug_pot_esp")
 	local show_backpack    = menu.Get("backpack_esp")
 	local show_pot_timer   = menu.Get("pot_timer_esp")
 
-	if not (show_tools or show_vehicles or show_buildings
+	if not (show_tools or show_vehicles or show_buildings or show_candycanes
 	        or show_garage_pots or show_plug_pots
 	        or show_backpack or show_pot_timer)
 	then
@@ -872,16 +977,18 @@ OnFrame = function()
 	local n_tools       = #tools
 	local n_vehicles    = #vehicles
 	local n_buildings   = #buildings
+	local n_candycanes  = #candycanes
 	local n_garage_pots = #garage_pots
 	local n_plug_pots   = #plug_pots
 
 	local want_tools       = show_tools       and n_tools       > 0
 	local want_vehicles    = show_vehicles    and n_vehicles    > 0
 	local want_buildings   = show_buildings   and n_buildings   > 0
+	local want_candycanes  = show_candycanes  and n_candycanes  > 0
 	local want_garage_pots = show_garage_pots and n_garage_pots > 0
 	local want_plug_pots   = show_plug_pots   and n_plug_pots   > 0
 
-	if want_tools or want_vehicles or want_buildings
+	if want_tools or want_vehicles or want_buildings or want_candycanes
 	   or want_garage_pots or want_plug_pots
 	then
 		if want_tools then
@@ -891,6 +998,10 @@ OnFrame = function()
 		if want_vehicles then
 			veh_rr = refresh_positions(vehicles, veh_rr,
 				math.max(1, math.ceil(n_vehicles / VEHICLE_POSITION_CYCLE)))
+		end
+		if want_candycanes then
+			candy_rr = refresh_positions(candycanes, candy_rr,
+				math.max(1, math.ceil(n_candycanes / CANDYCANE_POSITION_CYCLE)))
 		end
 		if want_garage_pots then
 			garage_rr = refresh_positions(garage_pots, garage_rr,
@@ -925,6 +1036,10 @@ OnFrame = function()
 				end
 				if want_buildings then
 					render_list(buildings, size, esp_col, max_sq, cos_sq,
+						cx, cy, cz, lx, ly, lz, sw, sh)
+				end
+				if want_candycanes then
+					render_list(candycanes, size, esp_col, max_sq, cos_sq,
 						cx, cy, cz, lx, ly, lz, sw, sh)
 				end
 				if want_garage_pots then
