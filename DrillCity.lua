@@ -606,13 +606,22 @@ local function rebuild_candycanes()
 		end
 		local pp = node.PrimaryPart
 		if pp and pp:IsA("BasePart") then return pp end
+
 		local children = node:GetChildren()
 		if #children >= 1 then
 			local all_parts = true
-			for _, c in ipairs(children) do
+			local same_name = true
+			local first_name = children[1].Name
+			for i = 1, #children do
+				local c = children[i]
 				if not c:IsA("BasePart") then all_parts = false; break end
+				if c.Name ~= first_name then same_name = false end
 			end
-			if all_parts then return children[1] end
+			-- Different-named parts (Base/Pole/Top) = one cane.
+			-- Same-named parts (CandyCane/CandyCane/...) = separate canes.
+			if all_parts and not same_name then
+				return children[1]
+			end
 		end
 		return nil
 	end
@@ -645,9 +654,13 @@ local function rebuild_candycanes()
 		end
 	end
 
-	local root = get_path(ws, { "ChristmasCanes", "CandyCane" })
-	if utility.IsValid(root) then
-		scan(root, 0)
+	local folder = ws:FindFirstChild("ChristmasCanes")
+	if utility.IsValid(folder) then
+		for _, child in ipairs(folder:GetChildren()) do
+			if child.Name == "CandyCane" then
+				scan(child, 0)
+			end
+		end
 	end
 
 	candycanes = list
