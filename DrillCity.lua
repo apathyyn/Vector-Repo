@@ -56,7 +56,7 @@ local LABEL_OFFSET             = 10
 local TAKEOUT_COLOR            = { 1, 0, 0, 1 }
 local CANE_RED                 = { 1.0, 0.1, 0.1, 1 }
 local CANE_WHITE               = { 1.0, 1.0, 1.0, 1 }
-local CANE_FAR_SQ              = 120 * 120
+local CANE_FAR_SQ              = 500 * 500
 
 local TEAMMATE_COLOR           = { 0.2, 1.0, 0.2, 1 }
 local TEAMMATE_OUTLINE         = { 0, 0, 0, 1 }
