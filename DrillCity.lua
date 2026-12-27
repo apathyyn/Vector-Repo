@@ -60,9 +60,9 @@ local CANE_FAR_SQ              = 120 * 120
 
 local TEAMMATE_COLOR           = { 0.2, 1.0, 0.2, 1 }
 local TEAMMATE_OUTLINE         = { 0, 0, 0, 1 }
-local TEAMMATE_DOT_RADIUS      = 6
-local TEAMMATE_DOT_OFFSET_Y    = 12
-local TEAMMATE_LABEL_GAP       = 4
+local TEAMMATE_DOT_RADIUS      = 3
+local TEAMMATE_DOT_OFFSET_Y    = 18
+local TEAMMATE_LABEL_GAP       = 6
 
 local POT_TIMER_MARGIN         = 10
 local POT_TIMER_EST_W          = 240
